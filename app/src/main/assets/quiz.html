@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ExamForge</title>
+<style>
+:root{--bg:#f6f8f7;--card:#fff;--ink:#17201e;--muted:#5b6b67;--line:#d8e0dd;--accent:#0f6b5c;--accent-soft:#e3f1ee;
+  --ok:#1e7b45;--ok-soft:#e3f3e7;--bad:#b3261e;--bad-soft:#fbe6e4;--now:#3b5bdb;--now-soft:#e8edff;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme: dark){:root{--bg:#111615;--card:#1a2120;--ink:#e6eeec;--muted:#9aaba6;--line:#2c3634;--accent:#4fc3a8;--accent-soft:#16332d;
+  --ok:#5ccb8a;--ok-soft:#163222;--bad:#f2867e;--bad-soft:#3a1a18;--now:#9db1ff;--now-soft:#1f2747}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px 16px 40px}
+.gate{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+.gate .lock{width:36px;height:36px;border-radius:10px;background:var(--accent);color:#fff;display:grid;place-items:center;flex:none}
+.gate b{display:block;font-size:17px;line-height:1.25}
+.gate span{color:var(--muted);font-size:13px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.pill{font:12px var(--mono);padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.pill.ia{color:#7a3fb0;border-color:#d7bff0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.q{font-size:17px;line-height:1.55;margin:0 0 14px}
+.w{text-decoration:underline dotted var(--muted);text-underline-offset:3px;cursor:pointer}
+.now{font:12.5px var(--mono);color:var(--now);background:var(--now-soft);border-radius:4px;padding:0 4px;white-space:normal}
+.opts{display:grid;gap:10px}
+.opt{display:flex;gap:12px;text-align:left;width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:15.5px;line-height:1.45}
+.opt .L{font:600 14px var(--mono);color:var(--muted);flex:none;width:18px}
+.opt[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.opt.right{border-color:var(--ok);background:var(--ok-soft)} .opt.wrong{border-color:var(--bad);background:var(--bad-soft)}
+.btn{display:block;width:100%;margin-top:14px;padding:14px;border-radius:12px;border:0;background:var(--accent);color:#fff;font:600 16px system-ui,sans-serif}
+.btn:disabled{opacity:.45}
+.btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:500}
+.verdict{font-weight:700;font-size:17px;margin:16px 0 8px}
+.verdict.ok{color:var(--ok)} .verdict.bad{color:var(--bad)}
+h4{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:14px 0 4px}
+.ex{font-size:15px}
+.ox{list-style:none;padding:0;margin:0;display:grid;gap:8px;font-size:14.5px}
+.ox li{display:flex;gap:8px} .ox b{flex:none;font-family:var(--mono);font-size:13px;width:34px}
+.ox .c b{color:var(--ok)} .ox .x b{color:var(--bad)}
+.gold{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:14.5px}
+.note{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--now-soft);font-size:13.5px}
+details{margin-top:10px;font-size:14.5px} summary{color:var(--accent);cursor:pointer}
+.leave{display:block;margin:18px auto 0;background:none;border:0;color:var(--muted);font:14px system-ui,sans-serif;text-decoration:underline}
+.streak{font:12px var(--mono);color:var(--accent);margin-left:auto}
+#pop{position:fixed;z-index:9;max-width:min(320px,calc(100vw - 32px));background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:10px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#pop .t{font:12px var(--mono);opacity:.75}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div class="gate" id="gate" hidden>
+    <div class="lock" aria-hidden="true">?</div>
+    <div><b id="gateTitle"></b><span id="gateSub"></span></div>
+  </div>
+  <div class="card" id="card"></div>
+  <button class="leave" id="leave"></button>
+</main>
+<div id="pop" hidden></div>
+<script src="questions.js"></script>
+<script>
+const P = new URLSearchParams(location.search);
+const MODE = P.get('mode') || 'practice';
+const APP = P.get('app') || 'la app';
+// En un navegador (para probar) no existe Android: se simula con localStorage.
+const A = window.Android || {
+  stats: () => localStorage.getItem('st') || '{}',
+  config: () => '{"wait":5,"grace":10}',
+  record: (n, ok) => { const s = JSON.parse(localStorage.getItem('st') || '{}'); const v = s[n] || [0,0,0]; s[n] = [v[0]+(ok?1:0), v[1]+(ok?0:1), Date.now()]; localStorage.setItem('st', JSON.stringify(s)); },
+  unlock: () => { document.title = 'UNLOCKED'; },
+  leave: () => { document.title = 'LEFT'; }
+};
+const CFG = JSON.parse(A.config());
+const D = window.QDATA, QS = D.qs;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* glosario */
+const GL = D.gl.slice().sort((a,b) => b[0].length - a[0].length);
+const glMap = new Map(GL.map(([t,e]) => [t.toLowerCase(), e]));
+const glRe = new RegExp('\\b(' + GL.map(g => g[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'[ -]')).join('|') + ')(s|es|d|ed|ing)?\\b', 'gi');
+function gloss(t){
+  return esc(t).replace(glRe, (m, base) => {
+    const k = base.toLowerCase().replace(/-/g,' ');
+    const key = glMap.has(k) ? k : base.toLowerCase();
+    return glMap.has(key) ? `<span class="w" data-k="${esc(key)}">${m}</span>` : m;
+  });
+}
+function markup(text){
+  return String(text).split(/(\u27e6[^\u27e7]*\u27e7)/).map(p =>
+    p.startsWith('\u27e6') ? `<span class="now">(${esc(p.slice(1,-1))})</span>` : gloss(p)).join('');
+}
+const pop = $('#pop');
+document.addEventListener('click', e => {
+  const w = e.target.closest('.w');
+  if (w && !e.target.closest('.opt')) {
+    pop.innerHTML = `<div class="t">${esc(w.dataset.k)}</div>${esc(glMap.get(w.dataset.k))}`;
+    pop.hidden = false;
+    const r = w.getBoundingClientRect();
+    const top = r.bottom + 8 + pop.offsetHeight > innerHeight ? r.top - pop.offsetHeight - 8 : r.bottom + 8;
+    pop.style.top = top + 'px';
+    pop.style.left = Math.max(16, Math.min(r.left, innerWidth - pop.offsetWidth - 16)) + 'px';
+    return;
+  }
+  pop.hidden = true;
+});
+addEventListener('scroll', () => { pop.hidden = true; }, {passive:true});
+
+/* elegir pregunta: prioriza las falladas y las nuevas, evita las recientes */
+let lastN = null, streak = 0;
+function pick(){
+  const st = JSON.parse(A.stats() || '{}');
+  const now = Date.now();
+  const weight = q => {
+    const s = st[q.n];
+    if (!s) return 3;
+    if (now - s[2] < 45 * 60000) return 0;
+    if (s[1] > s[0]) return 6;
+    if (s[1] > 0) return 3;
+    return 1 / (1 + s[0]);
+  };
+  let pool = QS.filter(q => q.n !== lastN).map(q => [q, weight(q)]).filter(x => x[1] > 0);
+  if (!pool.length) pool = QS.filter(q => q.n !== lastN).map(q => [q, 1]);
+  let r = Math.random() * pool.reduce((a, x) => a + x[1], 0);
+  for (const [q, w] of pool) { r -= w; if (r <= 0) return q; }
+  return pool[pool.length - 1][0];
+}
+
+let cur = null, picked = new Set(), done = false;
+function render(){
+  cur = pick(); lastN = cur.n; picked = new Set(); done = false;
+  const need = cur.a.length;
+  $('#card').innerHTML = `
+    <div class="meta">
+      <span class="pill">#${esc(cur.n)}</span>
+      <span class="pill">${esc(cur.c + ' ' + (D.sub[cur.c] || ''))}</span>
+      ${need > 1 ? `<span class="pill">Elige ${need}</span>` : ''}
+      ${cur.ia ? '<span class="pill ia">Generada con IA</span>' : ''}
+      ${streak > 1 ? `<span class="streak">racha ${streak}</span>` : ''}
+    </div>
+    <p class="q">${markup(cur.q)}</p>
+    <div class="opts">${cur.o.map(o => `<button class="opt" data-l="${o[0]}" aria-pressed="false"><span class="L">${o[0]}</span><span>${markup(o.replace(/^[A-F]\.\s*/, ''))}</span></button>`).join('')}</div>
+    <button class="btn" id="go" disabled>Responder</button>
+    <div id="res"></div>`;
+  document.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    if (done) return;
+    const L = b.dataset.l;
+    if (need > 1) { picked.has(L) ? picked.delete(L) : (picked.size < need && picked.add(L)); }
+    else picked = new Set([L]);
+    document.querySelectorAll('.opt').forEach(x => x.setAttribute('aria-pressed', picked.has(x.dataset.l)));
+    $('#go').disabled = picked.size !== need;
+  });
+  $('#go').onclick = grade;
+  scrollTo({top: 0});
+}
+
+function explain(q, full){
+  let h = `<h4>Por qué</h4><div class="ex">${esc(q.p)}</div>`;
+  (q.nt || []).forEach(t => { h += `<div class="note">${esc(t)}</div>`; });
+  if (full) {
+    h += `<h4>Opción por opción</h4><ul class="ox">${q.o.map(o => { const L = o[0]; const v = (q.ox || {})[L] || ['', '']; const c = q.a.includes(L); return `<li class="${c ? 'c' : 'x'}"><b>${L} ${c ? '✓' : '✗'}</b><span>${esc(v[1] || '')}</span></li>`; }).join('')}</ul>`;
+  } else {
+    h += `<details><summary>Opción por opción</summary><ul class="ox" style="margin-top:8px">${q.o.map(o => { const L = o[0]; const v = (q.ox || {})[L] || ['', '']; const c = q.a.includes(L); return `<li class="${c ? 'c' : 'x'}"><b>${L} ${c ? '✓' : '✗'}</b><span>${esc(v[1] || '')}</span></li>`; }).join('')}</ul></details>`;
+  }
+  if (q.d) h += `<details><summary>Detalle técnico</summary><div style="margin-top:6px">${esc(q.d)}</div></details>`;
+  if (q.g) h += `<div class="gold"><b>Regla de oro:</b> ${esc(q.g)}</div>`;
+  return h;
+}
+
+function grade(){
+  done = true;
+  const ok = [...picked].sort().join('') === cur.a.split('').sort().join('');
+  A.record(cur.n, ok);
+  streak = ok ? streak + 1 : 0;
+  document.querySelectorAll('.opt').forEach(b => {
+    const L = b.dataset.l;
+    if (cur.a.includes(L)) b.classList.add('right'); else if (picked.has(L)) b.classList.add('wrong');
+  });
+  $('#go').hidden = true;
+  const res = $('#res');
+  if (ok) {
+    const cont = MODE === 'gate' ? `Continuar a ${esc(APP)}` : 'Otra pregunta';
+    res.innerHTML = `<div class="verdict ok">✓ Correcto</div>
+      <button class="btn" id="next">${cont}</button>
+      ${MODE === 'gate' ? `<p style="color:var(--muted);font-size:13px;text-align:center;margin:6px 0 0">Tendrás ${CFG.grace} min libres en ${esc(APP)}.</p>` : ''}
+      ${explain(cur, false)}`;
+    $('#next').onclick = () => MODE === 'gate' ? A.unlock() : render();
+  } else {
+    res.innerHTML = `<div class="verdict bad">✗ Incorrecto. La respuesta es ${esc(cur.a.split('').join(' y '))}.</div>
+      <button class="btn" id="next" disabled></button>
+      ${explain(cur, true)}`;
+    let s = CFG.wait;
+    const btn = $('#next');
+    const tick = () => {
+      if (s > 0) { btn.textContent = `Otra pregunta en ${s}…`; s--; setTimeout(tick, 1000); }
+      else { btn.textContent = 'Otra pregunta'; btn.disabled = false; }
+    };
+    tick();
+    btn.onclick = render;
+  }
+}
+
+if (MODE === 'gate') {
+  $('#gate').hidden = false;
+  $('#gateTitle').textContent = `Para abrir ${APP}, responde bien`;
+  $('#gateSub').textContent = 'Una pregunta del examen PMLE';
+  $('#leave').textContent = `No abrir ${APP}`;
+} else {
+  $('#leave').textContent = 'Salir';
+}
+$('#leave').onclick = () => A.leave();
+render();
+</script>
+</body>
+</html>

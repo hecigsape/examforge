@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ExamForge</string>
+    <string name="service_label">ExamForge: pregunta antes de abrir apps</string>
+    <string name="service_description">ExamForge usa este servicio solo para saber qué app pasa al frente. Si es una de las apps que elegiste bloquear, muestra una pregunta de estudio antes de dejarte entrar. No lee el contenido de las pantallas, no registra lo que escribes y no envía datos fuera del teléfono.</string>
+</resources>
