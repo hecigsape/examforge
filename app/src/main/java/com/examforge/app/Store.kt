@@ -61,5 +61,17 @@ class Store(context: Context) {
     val unlocks get() = prefs.getInt("unlocks", 0)
     val seenQuestions get() = try { JSONObject(statsJson()).length() } catch (e: Exception) { 0 }
 
+    /** Registro de diagnóstico: últimas 300 líneas, solo en el teléfono. */
+    @Synchronized
+    fun log(msg: String) {
+        val t = java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        val lines = (prefs.getString("log", "") ?: "").split('\n').filter { it.isNotEmpty() }.takeLast(299)
+        prefs.edit().putString("log", (lines + "$t  $msg").joinToString("\n")).apply()
+        android.util.Log.i("ExamForge", msg)
+    }
+
+    fun logText(): String = prefs.getString("log", "") ?: ""
+    fun clearLog() { prefs.edit().remove("log").apply() }
+
     companion object { const val KEY_BLOCKED = "blocked" }
 }

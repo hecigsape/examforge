@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var ovStatus: TextView
     private lateinit var ovBtn: Button
     private lateinit var appsTitle: TextView
+    private lateinit var logView: TextView
     private val adapter = AppsAdapter()
     private var all: List<AppItem> = emptyList()
     private var query = ""
@@ -106,7 +107,7 @@ class MainActivity : Activity() {
 
         // Paso 2: mostrar sobre otras apps
         val c2 = card()
-        c2.addView(text("2. Mostrar sobre otras apps", 16f, true))
+        c2.addView(text("2. Mostrar sobre otras apps (respaldo)", 16f, true))
         ovStatus = text("", 14f, color = R.color.muted)
         c2.addView(ovStatus)
         ovBtn = Button(this).apply {
@@ -141,6 +142,47 @@ class MainActivity : Activity() {
             text = "Practicar ahora"
             setOnClickListener { startActivity(Intent(this@MainActivity, QuizActivity::class.java)) }
         })
+
+        // Batería: algunos fabricantes cierran el servicio para ahorrar energía.
+        val c4 = card()
+        c4.addView(text("3. Batería sin restricciones (recomendado)", 16f, true))
+        c4.addView(text("En Xiaomi, Samsung, Motorola, Huawei y otros, el ahorro de batería puede apagar el servicio. Busca ExamForge y elige \"Sin restricciones\" o \"No optimizar\".", 14f, color = R.color.muted))
+        c4.addView(Button(this).apply {
+            text = "Abrir ajustes de batería"
+            setOnClickListener {
+                try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                catch (e: Exception) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            }
+        })
+        root.addView(c4)
+
+        // Diagnóstico
+        val c5 = card()
+        c5.addView(text("Diagnóstico", 16f, true))
+        c5.addView(text("Registro de lo que detecta el servicio. Si algo falla, compártelo.", 14f, color = R.color.muted))
+        logView = text("", 12f, color = R.color.muted).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(8), 0, dp(8))
+            setTextIsSelectable(true)
+        }
+        c5.addView(logView)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Button(this).apply {
+            text = "Compartir registro"
+            setOnClickListener {
+                val body = diagnostics()
+                startActivity(Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "Registro de ExamForge")
+                        .putExtra(Intent.EXTRA_TEXT, body), "Compartir registro"))
+            }
+        })
+        row.addView(Button(this).apply {
+            text = "Borrar"
+            setOnClickListener { store.clearLog(); refresh() }
+        })
+        c5.addView(row)
+        root.addView(c5)
 
         appsTitle = text("Apps que piden pregunta", 18f, true).apply { setPadding(0, dp(18), 0, dp(4)) }
         root.addView(appsTitle)
@@ -190,15 +232,27 @@ class MainActivity : Activity() {
         accStatus.setTextColor(col(if (acc) R.color.ok else R.color.bad))
         accBtn.visibility = if (acc) View.GONE else View.VISIBLE
         val ov = Settings.canDrawOverlays(this)
-        ovStatus.text = if (ov) "✓ Permitido" else "Sin permiso: Android puede impedir que la pregunta aparezca encima."
+        ovStatus.text = if (ov) "✓ Permitido" else "Opcional. La pregunta se dibuja desde el servicio de accesibilidad; este permiso solo se usa si eso falla."
         ovStatus.setTextColor(col(if (ov) R.color.ok else R.color.bad))
         ovBtn.visibility = if (ov) View.GONE else View.VISIBLE
         val pct = if (store.answered > 0) " · ${store.correct * 100 / store.answered}% bien" else ""
         stats.text = (if (store.paused) "⏸ Bloqueo en pausa\n" else "") +
             "${store.answered} respuestas$pct · ${store.seenQuestions} preguntas vistas\n" +
             "${store.unlocks} desbloqueos · ${store.gaveUp} veces que decidiste no entrar"
+        val lines = store.logText().split('\n').filter { it.isNotEmpty() }
+        logView.text = if (lines.isEmpty()) "(vacío) Abre una de tus apps bloqueadas y vuelve aquí." else lines.takeLast(25).reversed().joinToString("\n")
         updateAppsTitle()
         adapter.notifyDataSetChanged()
+    }
+
+    private fun diagnostics(): String {
+        val pm = packageManager
+        val v = try { pm.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
+        val names = store.blocked.joinToString(", ")
+        return "ExamForge $v\n" +
+            "Teléfono: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n" +
+            "Accesibilidad activa: ${accessibilityOn()} · Mostrar encima: ${Settings.canDrawOverlays(this)} · Pausa: ${store.paused}\n" +
+            "Apps bloqueadas: $names\n\n" + store.logText()
     }
 
     private fun updateAppsTitle() {
