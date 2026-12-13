@@ -10,7 +10,6 @@ import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import org.json.JSONObject
 
 /** Pantalla de la pregunta. Modo "gate" (antes de abrir una app) o "practice". */
 class QuizActivity : Activity() {
@@ -73,19 +72,15 @@ class QuizActivity : Activity() {
         finish()
     }
 
-    inner class Bridge {
-        @JavascriptInterface fun stats(): String = store.statsJson()
-        @JavascriptInterface fun config(): String = JSONObject()
-            .put("wait", store.waitSeconds).put("grace", store.graceMinutes).toString()
-        @JavascriptInterface fun record(n: String, ok: Boolean) = store.record(n, ok)
-        @JavascriptInterface fun unlock() {
+    inner class Bridge : BaseBridge(store) {
+        @JavascriptInterface override fun unlock() {
             main.post {
                 val p = pkg
-                if (p != null) { store.grant(p); store.countUnlock() }
+                if (p != null) { store.grant(p); store.countUnlock(); store.log("Respuesta correcta (pantalla de respaldo): acceso a $p") }
                 finish()
             }
         }
-        @JavascriptInterface fun leave() { main.post { if (pkg != null) giveUp() else finish() } }
+        @JavascriptInterface override fun leave() { main.post { if (pkg != null) giveUp() else finish() } }
     }
 
     companion object {

@@ -17,7 +17,6 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import org.json.JSONObject
 
 /**
  * Escucha qué app pasa al frente (TYPE_WINDOW_STATE_CHANGED).
@@ -178,12 +177,8 @@ class GuardService : AccessibilityService() {
         performGlobalAction(GLOBAL_ACTION_HOME)
     }
 
-    inner class Bridge(private val pkg: String) {
-        @JavascriptInterface fun stats(): String = store.statsJson()
-        @JavascriptInterface fun config(): String = JSONObject()
-            .put("wait", store.waitSeconds).put("grace", store.graceMinutes).toString()
-        @JavascriptInterface fun record(n: String, ok: Boolean) = store.record(n, ok)
-        @JavascriptInterface fun unlock() {
+    inner class Bridge(private val pkg: String) : BaseBridge(store) {
+        @JavascriptInterface override fun unlock() {
             main.post {
                 store.grant(pkg)
                 store.countUnlock()
@@ -191,7 +186,7 @@ class GuardService : AccessibilityService() {
                 removeOverlay()
             }
         }
-        @JavascriptInterface fun leave() { main.post { giveUp() } }
+        @JavascriptInterface override fun leave() { main.post { giveUp() } }
     }
 
     override fun onInterrupt() {}

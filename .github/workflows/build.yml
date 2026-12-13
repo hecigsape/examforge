@@ -23,6 +23,12 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Probar el motor de estudio
+        run: |
+          python3 tools/build_bank.py
+          git diff --exit-code app/src/main/assets/questions.js || (echo "questions.js no coincide con data/bank.json: corre tools/build_bank.py" && exit 1)
+          node tests/core.test.js
+
       - name: Compilar
         run: gradle assembleRelease --no-daemon --stacktrace
 

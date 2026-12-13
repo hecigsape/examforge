@@ -37,6 +37,11 @@
             android:taskAffinity="com.examforge.app.gate"
             android:theme="@style/AppTheme" />
 
+        <activity
+            android:name=".StudyActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+
         <service
             android:name=".GuardService"
             android:exported="false"

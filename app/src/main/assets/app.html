@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ExamForge · Estudio</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<nav class="tabs" id="tabs">
+  <button data-v="panel">Panel</button>
+  <button data-v="practicar">Practicar</button>
+  <button data-v="simulacro">Simulacro</button>
+  <button data-v="admin">Admin</button>
+</nav>
+<main>
+  <section id="v-panel" hidden></section>
+  <section id="v-practicar" hidden>
+    <h1>Practicar</h1>
+    <p class="lede">El orden sigue tu plan: primero temario sin ver (según el peso de cada sección en el examen), con repasos espaciados de lo que ya respondiste.</p>
+    <select id="pCat" aria-label="Tema"></select>
+    <p class="small" id="pSession"></p>
+    <div class="card" id="pCard"></div>
+  </section>
+  <section id="v-simulacro" hidden></section>
+  <section id="v-admin" hidden></section>
+</main>
+<script src="questions.js"></script>
+<script src="core.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = Core.esc;
+const pctTxt = x => x == null ? '—' : Math.round(x * 100) + '%';
+const STATUS = { dominado: 'Dominado', progreso: 'En progreso', debil: 'Débil', insuficiente: 'Datos insuficientes', nunca: 'Nunca estudiado' };
+const subLabel = c => `${c} ${Core.D.sub[c]}`;
+const fmtDur = ms => { const s = Math.max(0, Math.round(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0'); };
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 3200); }
+Core.installGlossaryPopup();
+
+/* ================= PANEL ================= */
+function renderPanel() {
+  Core.load();
+  const d = Core.diagnose(), T = d.totals, S = Core.settings;
+  const tile = (v, l) => `<div class="tile"><span class="v">${v}</span><span class="l">${l}</span></div>`;
+  let h = `<h1>Tu diagnóstico</h1><p class="lede">Basado en ${T.attempts} respuesta(s). Las respuestas en menos de ${S.guessSec} s (${T.guesses}) se consideran posibles adivinanzas y no cuentan para el dominio.</p>
+  <div class="tiles">
+    ${tile(`${T.seen}<small class="small">/${T.total}</small>`, `Temario visto (${pctTxt(T.coverage)})`)}
+    ${tile(pctTxt(T.firstAcc), `Aciertos a la primera (${T.firstN})`)}
+    ${tile(pctTxt(T.retAcc), `Retención tras ≥${S.retDays} días (${T.retN})`)}
+    ${tile(T.due, 'Repasos pendientes hoy')}
+    ${tile(T.streak, 'Días seguidos estudiando')}
+    ${tile(T.last7, 'Respuestas últimos 7 días')}
+  </div>`;
+  if (T.repN) h += `<p class="hint">Acertaste ${pctTxt(T.repAcc)} de ${T.repN} repeticiones cercanas (menos de ${S.retDays} días). No cuentan como dominio: suelen ser memoria de corto plazo.</p>`;
+
+  // Refuerzo
+  h += `<h2>Refuerza antes del próximo simulacro</h2>`;
+  if (!d.reinforce.length && !d.confusions.length) h += `<div class="card"><p class="lede" style="margin:0">Todavía no hay temas estudiados con fallos. Responde preguntas en Practicar o al abrir tus apps y aquí aparecerá qué reforzar.</p></div>`;
+  else {
+    h += `<div class="card">${d.reinforce.map(r => `<div class="row"><div class="grow"><b>${esc(subLabel(r.c))}</b> <span class="st ${r.status}">${STATUS[r.status]}</span><div class="small">${esc(r.why)}</div></div><button class="btn sm ghost" data-prac="${r.c}">Practicar</button></div>`).join('')}
+      ${d.confusions.slice(0, 3).map(c => `<div class="row"><div class="grow"><b>Confusión:</b> elegiste <i>${esc(c.chose)}</i> cuando era <i>${esc(c.was)}</i><div class="small">${c.count} vez/veces · preguntas ${c.qs.map(n => '#' + esc(n)).join(', ')}</div></div></div>`).join('')}
+      ${T.due ? `<div class="row"><div class="grow"><b>${T.due} repaso(s) vencido(s)</b><div class="small">Preguntas que toca volver a ver para no olvidarlas.</div></div><button class="btn sm ghost" data-prac="all">Repasar</button></div>` : ''}</div>`;
+  }
+
+  // Prioridades
+  h += `<h2>Prioridades según el examen</h2><p class="lede">Peso del tema en la guía × lo que te falta dominar.</p><div class="card">${d.priorities.slice(0, 6).map(p => `<div class="row"><div class="grow"><b>${esc(subLabel(p.c))}</b> <span class="st ${p.status}">${STATUS[p.status]}</span><div class="small">Peso en el examen ≈${p.weight.toFixed(1)}% · ${esc(p.why)}</div></div><button class="btn sm ghost" data-prac="${p.c}">Practicar</button></div>`).join('') || '<p class="lede" style="margin:0">Todo dominado. 🎉</p>'}</div>`;
+
+  // Secciones
+  h += `<h2>Secciones del examen</h2><div class="card">${Core.SECS.map(s => { const x = d.secs[s]; return `<div class="row"><div class="grow"><b>${s}. ${esc(x.name)}</b> <span class="small">· ${x.weight}% del examen</span>
+    <div class="small">Visto ${x.seen}/${x.total}</div><div class="bar cov"><i style="width:${x.coverage * 100}%"></i></div>
+    <div class="small">Dominio ${pctTxt(x.mastery)} · a la primera ${pctTxt(x.firstAcc)}</div><div class="bar"><i style="width:${x.mastery * 100}%"></i></div></div></div>`; }).join('')}
+    <div class="legend"><span><i style="background:var(--now)"></i>Cobertura</span><span><i style="background:var(--accent)"></i>Dominio</span></div></div>`;
+
+  // Temas
+  h += `<h2>Temas</h2><p class="lede">Toca un tema para ver el detalle. Dominado = ≥${S.master}% a la primera en ≥${S.masterMin} preguntas distintas y ≥${S.retAcc}% en ≥${S.retMin} repasos espaciados. Débil = menos de ${S.weak}% a la primera.</p>`;
+  h += Core.SUBS.map(c => { const x = d.subs[c]; return `<details class="card topic"><summary class="row" style="padding:0;border:0;list-style:none"><div class="grow"><b style="color:var(--ink)">${esc(subLabel(c))}</b><div class="small">A la primera ${pctTxt(x.firstAcc)} · visto ${x.seen}/${x.total}</div></div><span class="st ${x.status}">${STATUS[x.status]}</span></summary>
+    <div class="metrics"><div>A la primera<b>${pctTxt(x.firstAcc)}</b>${x.first[1]} preg.</div><div>Retención<b>${pctTxt(x.retAcc)}</b>${x.ret[1]} repasos</div><div>Repetición<b>${pctTxt(x.repAcc)}</b>${x.rep[1]} (no cuenta)</div>
+    <div>Tasa de error<b>${pctTxt(x.errRate)}</b>${x.all[1]} resp.</div><div>Visto<b>${x.seen}/${x.total}</b>${pctTxt(x.coverage)}</div><div>Adivinanzas<b>${x.guesses}</b>${x.medianSec != null ? 'mediana ' + x.medianSec.toFixed(0) + ' s' : '—'}</div></div>
+    ${x.missing.length ? `<p class="hint">Para dominarlo falta: ${esc(x.missing.join(', '))}.</p>` : ''}
+    <button class="btn sm ghost" data-prac="${c}">Practicar este tema</button></details>`; }).join('');
+
+  // Conceptos
+  h += `<h2>Conceptos que confundes</h2>`;
+  h += d.confusions.length ? `<div class="card">${d.confusions.slice(0, 8).map(c => `<div class="row"><div class="grow">Elegiste <b>${esc(c.chose)}</b> cuando era <b>${esc(c.was)}</b><div class="small">Preguntas ${c.qs.map(n => '#' + esc(n)).join(', ')}</div></div><span class="num">${c.count}×</span></div>`).join('')}</div>` : `<div class="card"><p class="lede" style="margin:0">Sin confusiones registradas todavía.</p></div>`;
+  const cs = d.concepts.filter(x => x.n >= 3).slice(0, 8);
+  h += `<h2>Conceptos con más errores</h2><p class="lede">Cuando la respuesta correcta usa ese concepto (mínimo 3 respuestas).</p>`;
+  h += cs.length ? `<div class="card">${cs.map(x => `<div class="row"><div class="grow"><b>${esc(x.concept)}</b><div class="bar" style="background:var(--ok-soft)"><i style="width:${x.errRate * 100}%;background:var(--bad)"></i></div></div><span class="num">${Math.round(x.errRate * 100)}% · ${x.n}</span></div>`).join('')}</div>` : `<div class="card"><p class="lede" style="margin:0">Aún no hay suficientes respuestas por concepto.</p></div>`;
+
+  // Actividad
+  const days = d.trend.days, maxN = Math.max(1, ...days.map(x => x.n));
+  h += `<h2>Actividad · 14 días</h2><div class="card"><div class="chart">${days.map(x => `<div title="${x.n} respuestas"><small>${x.n || ''}</small><span class="b" style="height:${x.n / maxN * 70}px;position:relative;background:linear-gradient(to top,var(--ok) ${x.n ? x.ok / x.n * 100 : 0}%,var(--line) 0)"></span><small>${new Date(x.day).getDate()}</small></div>`).join('')}</div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>Aciertos</span><span><i style="background:var(--line)"></i>Errores</span></div></div>`;
+  const weeks = d.trend.weeks;
+  h += `<h2>Aciertos a la primera por semana</h2><div class="card"><div class="chart">${weeks.map(w => `<div title="${w.n} preguntas nuevas"><small>${w.acc == null ? '' : Math.round(w.acc * 100)}</small><span class="b" style="height:${(w.acc || 0) * 70}px"></span><small>${new Date(w.end).getDate()}/${new Date(w.end).getMonth() + 1}</small></div>`).join('')}</div><p class="hint">La medida más honesta de lo que sabes: preguntas que nunca habías visto.</p></div>`;
+
+  // Simulacros
+  h += `<h2>Simulacros</h2>`;
+  h += d.sims.length ? `<div class="card"><table><thead><tr><th>Fecha</th><th class="num">Preg.</th><th class="num">Nota</th><th class="num">Tiempo</th></tr></thead><tbody>${d.sims.slice(-10).reverse().map(s => `<tr><td>${new Date(s.t).toLocaleDateString()}</td><td class="num">${s.n}</td><td class="num">${Math.round(s.ok / s.n * 100)}%</td><td class="num">${fmtDur(s.durMs)}${s.limitMs ? ' / ' + fmtDur(s.limitMs) : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="card"><p class="lede" style="margin:0">Aún no hiciste simulacros.</p></div>`;
+  h += `<details class="card"><summary>Cómo se calcula</summary><p class="small">Cada respuesta guarda fecha, pregunta, opción elegida, orden de las opciones, tiempo y si era la primera vez que veías la pregunta (o su duplicada). El dominio usa sobre todo los aciertos a la primera y la retención en repasos separados por ${S.retDays} o más días. Las repeticiones cercanas se muestran aparte porque reflejan memoria de corto plazo. Las preguntas que respondiste antes de esta versión cuentan como vistas pero no como medida de dominio. Los umbrales se cambian en Admin.</p></details>`;
+  $('#v-panel').innerHTML = h;
+}
+
+/* ================= PRACTICAR ================= */
+let pForce = null, pCount = [0, 0];
+(function fillCats() {
+  $('#pCat').innerHTML = `<option value="">Todo el temario (plan recomendado)</option>` + Core.SECS.map(s => `<optgroup label="${s}. ${esc(Core.D.sec[s])}">${Core.SUBS.filter(c => c.startsWith(s + '.')).map(c => `<option value="${c}">${esc(subLabel(c))}</option>`).join('')}</optgroup>`).join('');
+  $('#pCat').onchange = () => { pForce = null; nextPractice(); };
+})();
+function nextPractice() {
+  let q, kind;
+  if (pForce) { q = Core.BYN.get(pForce); kind = null; pForce = null; }
+  else ({ q, kind } = Core.pick({ cat: $('#pCat').value || undefined }));
+  $('#pSession').textContent = pCount[1] ? `Esta sesión: ${pCount[0]}/${pCount[1]} correctas` : '';
+  Core.questionCard($('#pCard'), q, {
+    mode: 'prac', kind, waitSec: 0, nextLabel: () => 'Siguiente pregunta',
+    onNext: ok => { pCount[1]++; if (ok) pCount[0]++; nextPractice(); scrollTo({ top: 0 }); }
+  });
+}
+
+/* ================= SIMULACRO ================= */
+const SIM_KEY = 'ef_sim_run';
+const MIN_PER_Q = 120 / 50; // ritmo del examen real: 2 h para 50 preguntas
+let sim = null, simTimer = null, simN = 50, simNoLimit = false;
+function simSave() { try { localStorage.setItem(SIM_KEY, JSON.stringify(sim)); } catch (e) {} }
+function simLoad() { try { return JSON.parse(localStorage.getItem(SIM_KEY) || 'null'); } catch (e) { return null; } }
+function simClear() { try { localStorage.removeItem(SIM_KEY); } catch (e) {} }
+
+function renderSimSetup() {
+  const run = simLoad();
+  const limit = Math.round(simN * MIN_PER_Q);
+  $('#v-simulacro').innerHTML = `<h1>Simulacro</h1><p class="lede">Preguntas repartidas según el peso de cada sección del examen, evitando lo que respondiste en las últimas 24 horas. Las respuestas se ven al final.</p>
+    ${run ? `<div class="card"><b>Tienes un simulacro en curso</b><p class="small">${Object.keys(run.picks).length}/${run.qs.length} respondidas.</p><button class="btn" id="simResume">Continuar</button><button class="btn ghost" id="simDrop">Descartarlo</button></div>` : ''}
+    <div class="card"><h3>¿Cuántas preguntas?</h3><div class="chips" id="simChips">${[10, 15, 20, 25, 30, 40, 50, 60].map(n => `<button data-n="${n}" aria-pressed="${n === simN}">${n}</button>`).join('')}</div>
+      <label class="f">Otra cantidad (mínimo 10)<input id="simCustom" type="number" min="10" max="${Core.QS.length}" inputmode="numeric" value="${simN}"></label>
+      <p class="small" id="simTimeTxt"></p>
+      <label class="f">Sin límite (solo cronómetro)<input id="simNoLimit" type="checkbox" ${simNoLimit ? 'checked' : ''} style="width:auto"></label>
+      <button class="btn" id="simGo">Empezar simulacro</button></div>`;
+  const upd = () => { $('#simTimeTxt').textContent = simNoLimit ? `Sin límite: se mide el tiempo que tardas (referencia: ${fmtDur(simN * MIN_PER_Q * 60000)}).` : `Tiempo límite: ${fmtDur(simN * MIN_PER_Q * 60000)} (ritmo del examen real: 2 horas para 50 preguntas, 2,4 min por pregunta).`; };
+  upd();
+  document.querySelectorAll('#simChips button').forEach(b => b.onclick = () => { simN = +b.dataset.n; $('#simCustom').value = simN; document.querySelectorAll('#simChips button').forEach(x => x.setAttribute('aria-pressed', x === b)); upd(); });
+  $('#simCustom').oninput = e => { const v = parseInt(e.target.value, 10); if (v >= 10) { simN = Math.min(v, Core.QS.length); document.querySelectorAll('#simChips button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.n === simN)); upd(); } };
+  $('#simNoLimit').onchange = e => { simNoLimit = e.target.checked; upd(); };
+  $('#simGo').onclick = () => {
+    const v = parseInt($('#simCustom').value, 10);
+    if (!(v >= 10)) { toast('El mínimo es 10 preguntas.'); return; }
+    simN = Math.min(v, Core.QS.length);
+    const qs = Core.simPick(simN);
+    const orders = {}; qs.forEach(q => { orders[q.n] = Core.shuffleOptions(q).join(''); });
+    sim = { id: 's' + Date.now(), qs: qs.map(q => q.n), orders, picks: {}, spent: {}, i: 0, start: Date.now(), enter: Date.now(), limitMs: simNoLimit ? 0 : Math.round(simN * MIN_PER_Q * 60000) };
+    simSave(); renderSimQuestion();
+  };
+  if (run) { $('#simResume').onclick = () => { sim = run; sim.enter = Date.now(); renderSimQuestion(); }; $('#simDrop').onclick = () => { simClear(); renderSimSetup(); }; }
+}
+function simAccount() { if (!sim) return; const now = Date.now(); sim.spent[sim.i] = (sim.spent[sim.i] || 0) + (now - sim.enter); sim.enter = now; simSave(); }
+function simTick() {
+  if (!sim) return;
+  const el = $('#simLeft'), el2 = $('#simElapsed'), el3 = $('#simQTime'); if (!el) return;
+  const now = Date.now(), elapsed = now - sim.start;
+  el2.textContent = 'Transcurrido ' + fmtDur(elapsed);
+  el3.textContent = 'Esta pregunta ' + fmtDur((sim.spent[sim.i] || 0) + (now - sim.enter));
+  if (sim.limitMs) {
+    const left = sim.limitMs - elapsed;
+    el.textContent = 'Quedan ' + fmtDur(left);
+    el.classList.toggle('low', left < 5 * 60000);
+    if (left <= 0) { toast('Se acabó el tiempo.'); simFinish(); }
+  } else el.textContent = 'Sin límite';
+}
+function renderSimQuestion() {
+  clearInterval(simTimer); simTimer = setInterval(simTick, 1000);
+  const q = Core.BYN.get(sim.qs[sim.i]), order = sim.orders[q.n].split(''), need = q.a.length;
+  const cur = new Set(sim.picks[sim.i] || []);
+  $('#v-simulacro').innerHTML = `<div class="simbar"><span class="left" id="simLeft"></span><span style="text-align:right"><span id="simElapsed"></span><br><span class="small" id="simQTime"></span></span></div>
+    <div class="card"><div class="meta"><span class="pill">${sim.i + 1}/${sim.qs.length}</span><span class="pill">${esc(subLabel(q.c))}</span>${need > 1 ? `<span class="pill">Elige ${need}</span>` : ''}<span class="small">${Object.keys(sim.picks).length} respondidas</span></div>
+    <p class="q">${Core.markup(q.q)}</p>
+    <div class="opts">${order.map((L, i) => `<button class="opt" data-l="${L}" aria-pressed="${cur.has(L)}"><span class="L">${Core.DISPLAY[i]}</span><span>${Core.markup(q.o.find(o => o[0] === L).replace(/^[A-F]\.\s*/, ''))}</span></button>`).join('')}</div>
+    <div style="display:flex;gap:8px"><button class="btn ghost" id="sPrev" ${sim.i ? '' : 'disabled'}>Anterior</button><button class="btn" id="sNext">${sim.i === sim.qs.length - 1 ? 'Revisar' : 'Siguiente'}</button></div>
+    <div class="grid">${sim.qs.map((n, i) => `<button data-i="${i}" class="${sim.picks[i] && sim.picks[i].length ? 'done' : ''} ${i === sim.i ? 'cur' : ''}">${i + 1}</button>`).join('')}</div>
+    <button class="btn danger" id="sEnd">Terminar y corregir</button></div>`;
+  document.querySelectorAll('#v-simulacro .opt').forEach(b => b.onclick = () => {
+    const L = b.dataset.l; let s = new Set(sim.picks[sim.i] || []);
+    if (need > 1) { s.has(L) ? s.delete(L) : (s.size < need && s.add(L)); } else s = new Set([L]);
+    sim.picks[sim.i] = [...s]; simSave();
+    document.querySelectorAll('#v-simulacro .opt').forEach(x => x.setAttribute('aria-pressed', s.has(x.dataset.l)));
+    const g = document.querySelector(`.grid button[data-i="${sim.i}"]`); if (g) g.classList.toggle('done', s.size > 0);
+  });
+  const go = i => { simAccount(); sim.i = i; simSave(); renderSimQuestion(); scrollTo({ top: 0 }); };
+  $('#sPrev').onclick = () => go(sim.i - 1);
+  $('#sNext').onclick = () => go(Math.min(sim.qs.length - 1, sim.i + 1));
+  document.querySelectorAll('.grid button').forEach(b => b.onclick = () => go(+b.dataset.i));
+  let armed = false;
+  $('#sEnd').onclick = () => {
+    const pending = sim.qs.length - Object.values(sim.picks).filter(p => p.length).length;
+    if (pending && !armed) { armed = true; $('#sEnd').textContent = `Quedan ${pending} sin responder. Toca otra vez para terminar`; return; }
+    simFinish();
+  };
+  simTick();
+}
+function simFinish() {
+  clearInterval(simTimer); simAccount();
+  const end = Date.now(), res = [], bySec = {};
+  sim.qs.forEach((n, i) => {
+    const q = Core.BYN.get(n), p = (sim.picks[i] || []).slice().sort().join('');
+    const ok = p === q.a.split('').sort().join('');
+    const s = q.c.split('.')[0]; bySec[s] = bySec[s] || [0, 0]; bySec[s][1]++; if (ok) bySec[s][0]++;
+    res.push({ q, p, ok, ms: sim.spent[i] || 0, order: sim.orders[n].split('') });
+    if (p) Core.record({ n, ord: sim.orders[n], ch: p, ok, ms: sim.spent[i] || 0, m: 'sim', sid: sim.id, t: end });
+  });
+  const okN = res.filter(r => r.ok).length, answered = res.filter(r => r.p).length, dur = Math.min(end - sim.start, sim.limitMs || Infinity);
+  const summary = { id: sim.id, t: sim.start, n: sim.qs.length, ok: okN, answered, durMs: dur, limitMs: sim.limitMs, bySec };
+  Core.saveSim(summary);
+  const done = sim; sim = null; simClear();
+  const slow = res.filter(r => r.p).sort((a, b) => b.ms - a.ms).slice(0, 5);
+  const avg = answered ? res.filter(r => r.p).reduce((a, r) => a + r.ms, 0) / answered : 0;
+  $('#v-simulacro').innerHTML = `<h1>Resultado</h1>
+    <div class="tiles"><div class="tile"><span class="v">${okN}/${summary.n}</span><span class="l">Correctas</span></div>
+    <div class="tile"><span class="v">${Math.round(okN / summary.n * 100)}%</span><span class="l">Nota (referencia para aprobar ≈70%)</span></div>
+    <div class="tile"><span class="v">${fmtDur(dur)}</span><span class="l">Tiempo usado${summary.limitMs ? ' de ' + fmtDur(summary.limitMs) : ''}</span></div>
+    <div class="tile"><span class="v">${fmtDur(avg)}</span><span class="l">Promedio por pregunta (examen: 2:24)</span></div>
+    <div class="tile"><span class="v">${summary.n - answered}</span><span class="l">Sin responder</span></div></div>
+    <h2>Por sección</h2><div class="card"><table><thead><tr><th>Sección</th><th class="num">Bien</th><th class="num">%</th></tr></thead><tbody>${Object.keys(bySec).sort().map(s => `<tr><td>${s}. ${esc(Core.D.sec[s])}</td><td class="num">${bySec[s][0]}/${bySec[s][1]}</td><td class="num">${Math.round(bySec[s][0] / bySec[s][1] * 100)}%</td></tr>`).join('')}</tbody></table></div>
+    ${slow.length ? `<h2>Donde más tardaste</h2><div class="card">${slow.map(r => `<div class="row"><div class="grow">#${esc(r.q.n)} · ${esc(subLabel(r.q.c))}</div><span class="num">${fmtDur(r.ms)} ${r.ok ? '✓' : '✗'}</span></div>`).join('')}</div>` : ''}
+    <button class="btn" id="simAgain">Otro simulacro</button><button class="btn ghost" id="simPanel">Ver mi diagnóstico</button>
+    <h2>Revisión</h2>${res.map((r, i) => `<details class="card"><summary><b style="color:var(${r.ok ? '--ok' : '--bad'})">${r.ok ? '✓' : '✗'}</b> ${i + 1}. #${esc(r.q.n)} · tu respuesta ${esc(r.p ? r.p.split('').map(L => Core.DISPLAY[r.order.indexOf(L)]).sort().join('') : '—')} · correcta ${esc(r.q.a.split('').map(L => Core.DISPLAY[r.order.indexOf(L)]).sort().join(''))} · ${fmtDur(r.ms)}</summary>
+      <p class="q" style="margin-top:10px">${Core.markup(r.q.q)}</p><div class="opts">${r.order.map((L, k) => `<div class="opt ${r.q.a.includes(L) ? 'right' : (r.p.includes(L) ? 'wrong' : '')}"><span class="L">${Core.DISPLAY[k]}</span><span>${esc(r.q.o.find(o => o[0] === L).replace(/^[A-F]\.\s*/, '').replace(/\s*⟦[^⟧]*⟧/g, ''))}</span></div>`).join('')}</div>${Core.explain(r.q, r.order, true)}</details>`).join('')}`;
+  $('#simAgain').onclick = renderSimSetup;
+  $('#simPanel').onclick = () => show('panel');
+  scrollTo({ top: 0 });
+}
+function renderSim() { if (sim) renderSimQuestion(); else renderSimSetup(); }
+
+/* ================= ADMIN ================= */
+const FIELDS = [
+  ['master', '% a la primera para "dominado"'], ['masterMin', 'Preguntas distintas mínimas para "dominado"'],
+  ['retAcc', '% en repasos espaciados para "dominado"'], ['retMin', 'Repasos espaciados mínimos'],
+  ['retDays', 'Días mínimos para contar como retención'], ['weak', '% a la primera por debajo del cual es "débil"'],
+  ['insufficient', 'Preguntas distintas mínimas para diagnosticar'], ['guessSec', 'Segundos: más rápido = posible adivinanza'],
+  ['newRatio', '% de preguntas nuevas mientras quede temario'], ['minGapMin', 'Minutos mínimos antes de repetir una pregunta']
+];
+let bankFilter = { text: '', f: 'all' };
+function renderAdmin() {
+  Core.load();
+  const st = Core.state(), now = Date.now(), at = Core.attempts, S = Core.settings;
+  const first = at.length ? new Date(at[0].t).toLocaleDateString() : '—';
+  const size = (JSON.stringify(at).length + JSON.stringify(Core.sims).length) / 1024;
+  $('#v-admin').innerHTML = `<h1>Administración</h1>
+    <h2>Datos guardados</h2><div class="card"><p class="small">${at.length} respuestas desde ${first} · ${Core.sims.length} simulacros · ${size.toFixed(0)} KB. Todo se guarda solo en este teléfono.</p>
+      <button class="btn sm" id="exA">Exportar respuestas (CSV)</button><button class="btn sm" id="exD">Exportar diagnóstico (CSV)</button>
+      <button class="btn sm ghost" id="exB">Respaldo completo (JSON)</button><button class="btn sm ghost" id="imB">Importar respaldo</button>
+      <p class="hint">El respaldo JSON incluye respuestas, simulacros y umbrales. Importarlo reemplaza los datos actuales.</p></div>
+    <h2>Umbrales del diagnóstico</h2><div class="card">${FIELDS.map(([k, l]) => `<label class="f">${l}<input type="number" data-k="${k}" value="${S[k]}" min="0"></label>`).join('')}
+      <button class="btn sm" id="saveS">Guardar</button><button class="btn sm ghost" id="resetS">Valores recomendados</button></div>
+    <h2>Banco de preguntas</h2><div class="card"><input class="search" id="bText" placeholder="Buscar por número o texto" value="${esc(bankFilter.text)}">
+      <select id="bF"><option value="all">Todas</option><option value="never">Nunca vistas</option><option value="due">Repaso vencido</option><option value="failed">Falladas alguna vez</option>${Core.SUBS.map(c => `<option value="c:${c}">${esc(subLabel(c))}</option>`).join('')}</select>
+      <div id="bTable"></div></div>
+    <h2>Registro de diagnóstico</h2><div class="card"><p class="small">Lo que detecta el servicio que bloquea apps (más reciente arriba).</p><pre class="log" id="logBox"></pre></div>
+    <h2>Zona de riesgo</h2><div class="card"><p class="small">Borra respuestas, simulacros y el historial anterior. Los umbrales y las apps bloqueadas se mantienen. Exporta un respaldo antes.</p><button class="btn danger" id="wipe">Borrar todo el progreso</button></div>`;
+  $('#bF').value = bankFilter.f;
+  const renderBank = () => {
+    const t = bankFilter.text.trim().toLowerCase(), f = bankFilter.f;
+    const rows = Core.QS.filter(q => {
+      const s = st.q.get(q.n);
+      if (t && !(q.n.toLowerCase() === t.replace('#', '') || q.q.toLowerCase().includes(t))) return false;
+      if (f === 'never') return !s.seen; if (f === 'due') return s.seen && s.due <= now;
+      if (f === 'failed') return s.att > s.ok; if (f.startsWith('c:')) return q.c === f.slice(2);
+      return true;
+    });
+    const due = s => !s.seen ? '—' : (s.due <= now ? 'hoy' : new Date(s.due).toLocaleDateString());
+    $('#bTable').innerHTML = `<p class="small">${rows.length} pregunta(s). Toca una para practicarla.</p><table><thead><tr><th>#</th><th>Tema</th><th class="num">Resp.</th><th class="num">Bien</th><th class="num">Caja</th><th>Repaso</th></tr></thead><tbody>${rows.slice(0, 200).map(q => { const s = st.q.get(q.n); return `<tr data-q="${esc(q.n)}"><td class="num">${esc(q.n)}</td><td>${q.c}</td><td class="num">${s.att || (s.legacy ? '·' : 0)}</td><td class="num">${s.ok}</td><td class="num">${s.box || '—'}</td><td>${due(s)}</td></tr>`; }).join('')}</tbody></table>${rows.length > 200 ? '<p class="small">Mostrando 200; usa la búsqueda.</p>' : ''}`;
+    document.querySelectorAll('#bTable tr[data-q]').forEach(r => r.onclick = () => { pForce = r.dataset.q; show('practicar'); });
+  };
+  renderBank();
+  $('#bText').oninput = e => { bankFilter.text = e.target.value; renderBank(); };
+  $('#bF').onchange = e => { bankFilter.f = e.target.value; renderBank(); };
+  const lines = String(Core.A.log() || '').split('\n').filter(Boolean);
+  $('#logBox').textContent = lines.slice(-150).reverse().join('\n') || '(vacío)';
+  const stamp = new Date().toISOString().slice(0, 10);
+  $('#exA').onclick = () => Core.A.saveFile(`examforge-respuestas-${stamp}.csv`, 'text/csv', Core.attemptsCSV());
+  $('#exD').onclick = () => Core.A.saveFile(`examforge-diagnostico-${stamp}.csv`, 'text/csv', Core.diagnosisCSV());
+  $('#exB').onclick = () => Core.A.saveFile(`examforge-respaldo-${stamp}.json`, 'application/json', Core.backup());
+  $('#imB').onclick = () => Core.A.importFile();
+  $('#saveS').onclick = () => {
+    const s = {}; document.querySelectorAll('#v-admin input[data-k]').forEach(i => { const v = parseFloat(i.value); if (!isNaN(v) && v >= 0) s[i.dataset.k] = v; });
+    Core.A.setSettings(JSON.stringify(s)); Core.load(); toast('Umbrales guardados.'); renderAdmin();
+  };
+  $('#resetS').onclick = () => { Core.A.setSettings('{}'); Core.load(); toast('Valores recomendados restaurados.'); renderAdmin(); };
+  let armed = false;
+  $('#wipe').onclick = () => {
+    if (!armed) { armed = true; $('#wipe').textContent = 'Toca otra vez para confirmar: se borra todo'; return; }
+    Core.A.clearProgress(); Core.load(); toast('Progreso borrado.'); renderAdmin();
+  };
+}
+window.onSaved = ok => toast(ok ? 'Archivo guardado.' : 'No se guardó el archivo.');
+window.onImport = text => {
+  try { const r = Core.restore(text); toast(`Respaldo importado: ${r.attempts} respuestas, ${r.sims} simulacros.`); renderAdmin(); }
+  catch (e) { toast('No se pudo importar: ' + e.message); }
+};
+
+/* ================= NAVEGACIÓN ================= */
+const VIEWS = ['panel', 'practicar', 'simulacro', 'admin'];
+let current = null;
+function show(v) {
+  if (!VIEWS.includes(v)) v = 'panel';
+  if (current === 'simulacro' && v !== 'simulacro' && sim) { simAccount(); clearInterval(simTimer); }
+  current = v;
+  VIEWS.forEach(x => { $('#v-' + x).hidden = x !== v; });
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
+  if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v);
+  if (v === 'panel') renderPanel();
+  if (v === 'practicar') nextPractice();
+  if (v === 'simulacro') { if (sim) sim.enter = Date.now(); renderSim(); }
+  if (v === 'admin') renderAdmin();
+  scrollTo({ top: 0 });
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => show(b.dataset.v));
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-prac]'); if (!b) return;
+  const c = b.dataset.prac; $('#pCat').value = c === 'all' ? '' : c; show('practicar');
+});
+/* Botón Atrás de Android: vuelve al Panel; desde el Panel cierra. */
+window.onBack = () => { if (current !== 'panel') { show('panel'); return true; } return false; };
+show(location.hash.slice(1) || 'panel');
+</script>
+</body>
+</html>

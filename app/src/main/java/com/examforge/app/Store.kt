@@ -6,6 +6,7 @@ import org.json.JSONObject
 
 /** Configuración y progreso, guardados solo en el teléfono. */
 class Store(context: Context) {
+    private val dir: java.io.File = context.applicationContext.filesDir
     val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("examforge", Context.MODE_PRIVATE)
 
@@ -59,7 +60,14 @@ class Store(context: Context) {
     val correct get() = prefs.getInt("correct", 0)
     val gaveUp get() = prefs.getInt("gaveup", 0)
     val unlocks get() = prefs.getInt("unlocks", 0)
-    val seenQuestions get() = try { JSONObject(statsJson()).length() } catch (e: Exception) { 0 }
+    val seenQuestions: Int get() {
+        val seen = HashSet<String>()
+        try { JSONObject(statsJson()).keys().forEach { seen.add(it) } } catch (e: Exception) {}
+        readFile(ATTEMPTS).lineSequence().filter { it.isNotBlank() }.forEach {
+            try { seen.add(JSONObject(it).getString("n")) } catch (e: Exception) {}
+        }
+        return seen.size
+    }
 
     /** Registro de diagnóstico: últimas 300 líneas, solo en el teléfono. */
     @Synchronized
@@ -73,5 +81,36 @@ class Store(context: Context) {
     fun logText(): String = prefs.getString("log", "") ?: ""
     fun clearLog() { prefs.edit().remove("log").apply() }
 
-    companion object { const val KEY_BLOCKED = "blocked" }
+    /* ---------- respuestas y simulacros: una línea JSON por registro ---------- */
+    private fun file(name: String) = java.io.File(dir, name)
+
+    @Synchronized
+    fun appendLine(name: String, line: String) {
+        val clean = line.replace('\n', ' ').trim()
+        if (clean.isNotEmpty()) file(name).appendText(clean + "\n")
+    }
+
+    @Synchronized
+    fun readFile(name: String): String = file(name).let { if (it.exists()) it.readText() else "" }
+
+    @Synchronized
+    fun writeFile(name: String, content: String) { file(name).writeText(content) }
+
+    fun countAnswer(ok: Boolean) {
+        val e = prefs.edit().putInt("answered", prefs.getInt("answered", 0) + 1)
+        if (ok) e.putInt("correct", prefs.getInt("correct", 0) + 1)
+        e.apply()
+    }
+
+    @Synchronized
+    fun clearProgress() {
+        file(ATTEMPTS).delete(); file(SIMS).delete()
+        prefs.edit().remove("stats").remove("answered").remove("correct").apply()
+    }
+
+    companion object {
+        const val KEY_BLOCKED = "blocked"
+        const val ATTEMPTS = "attempts.jsonl"
+        const val SIMS = "sims.jsonl"
+    }
 }

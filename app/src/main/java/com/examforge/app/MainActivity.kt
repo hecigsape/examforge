@@ -96,6 +96,25 @@ class MainActivity : Activity() {
         stats = text("", 14f, color = R.color.accent).apply { setPadding(0, dp(8), 0, dp(4)) }
         root.addView(stats)
 
+        // Estudio: panel, práctica, simulacro y administración
+        val study = card()
+        study.addView(text("Estudio", 16f, true))
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf("panel" to "Panel de diagnóstico", "practicar" to "Practicar", "simulacro" to "Simulacro", "admin" to "Administración").chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEach { (route, label) ->
+                row.addView(Button(this).apply {
+                    text = label
+                    setOnClickListener {
+                        startActivity(Intent(this@MainActivity, StudyActivity::class.java).putExtra(StudyActivity.EXTRA_ROUTE, route))
+                    }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            grid.addView(row)
+        }
+        study.addView(grid)
+        root.addView(study)
+
         // Paso 1: accesibilidad
         val c1 = card()
         c1.addView(text("1. Servicio de accesibilidad", 16f, true))
@@ -138,10 +157,6 @@ class MainActivity : Activity() {
         })
         root.addView(c3)
 
-        root.addView(Button(this).apply {
-            text = "Practicar ahora"
-            setOnClickListener { startActivity(Intent(this@MainActivity, QuizActivity::class.java)) }
-        })
 
         // Batería: algunos fabricantes cierran el servicio para ahorrar energía.
         val c4 = card()
